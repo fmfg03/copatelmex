@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,6 +15,7 @@ import { Calendar, Image as ImageIcon, Loader2, Pencil, Plus, Radio, Trash2, Upl
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { isVisibleMediaCategory } from "@/lib/mediaCategories";
+import { mediaQueryKey } from "@/lib/mediaItems";
 
 const GALLERY_MEDIA_BUCKET = "gallery-media";
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
@@ -30,6 +32,7 @@ type GalleryPhoto = {
   description: string | null;
   image_url: string;
   category_id: string | null;
+  is_national_phase: boolean;
   photo_date: string;
   created_at: string | null;
   categories?: { name: string } | null;
@@ -43,6 +46,7 @@ type FeaturedVideo = {
   thumbnail_url: string | null;
   video_type: string | null;
   category_id: string | null;
+  is_national_phase: boolean;
   created_at: string | null;
   categories?: { name: string } | null;
 };
@@ -62,6 +66,7 @@ type PhotoFormState = {
   title: string;
   description: string;
   category_id: string;
+  is_national_phase: boolean;
   photo_date: string;
   image_url: string;
 };
@@ -70,6 +75,7 @@ type VideoFormState = {
   title: string;
   description: string;
   category_id: string;
+  is_national_phase: boolean;
   video_type: string;
   source_mode: "upload" | "external";
   video_url: string;
@@ -100,6 +106,7 @@ const emptyPhotoForm: PhotoFormState = {
   title: "",
   description: "",
   category_id: "none",
+  is_national_phase: false,
   photo_date: new Date().toISOString().slice(0, 10),
   image_url: "",
 };
@@ -108,6 +115,7 @@ const emptyVideoForm: VideoFormState = {
   title: "",
   description: "",
   category_id: "none",
+  is_national_phase: false,
   video_type: "highlight",
   source_mode: "upload",
   video_url: "",
@@ -226,7 +234,27 @@ const deleteManagedAsset = async (url: string | null | undefined) => {
   }
 };
 
+function NationalPhaseField({ checked, onChange, disabled }: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled: boolean;
+}) {
+  return (
+    <label className="flex items-center gap-2 text-sm font-medium">
+      <input
+        type="checkbox"
+        className="h-4 w-4 accent-primary"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      Fase Nacional
+    </label>
+  );
+}
+
 export const AdminGallery = () => {
+  const queryClient = useQueryClient();
   const [categories, setCategories] = useState<Category[]>([]);
   const [photos, setPhotos] = useState<GalleryPhoto[]>([]);
   const [videos, setVideos] = useState<FeaturedVideo[]>([]);
@@ -249,6 +277,7 @@ export const AdminGallery = () => {
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [bulkPhotoItems, setBulkPhotoItems] = useState<BulkGalleryPhotoItem[]>([]);
   const [bulkPhotoCategoryId, setBulkPhotoCategoryId] = useState("none");
+  const [bulkNationalPhase, setBulkNationalPhase] = useState(false);
   const [bulkPhotoDate, setBulkPhotoDate] = useState(new Date().toISOString().slice(0, 10));
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [thumbnailFile, setThumbnailFile] = useState<File | null>(null);
@@ -320,6 +349,7 @@ export const AdminGallery = () => {
       return [];
     });
     setBulkPhotoCategoryId("none");
+    setBulkNationalPhase(false);
     setBulkPhotoDate(new Date().toISOString().slice(0, 10));
     if (bulkPhotoInputRef.current) bulkPhotoInputRef.current.value = "";
   };
@@ -349,7 +379,8 @@ export const AdminGallery = () => {
     setPhotoForm({
       title: photo.title,
       description: photo.description || "",
-      category_id: isVisibleMediaCategory(photo.categories) ? photo.category_id || "none" : "none",
+      category_id: photo.category_id || "none",
+      is_national_phase: photo.is_national_phase,
       photo_date: photo.photo_date,
       image_url: photo.image_url,
     });
@@ -372,7 +403,8 @@ export const AdminGallery = () => {
     setVideoForm({
       title: video.title,
       description: video.description || "",
-      category_id: isVisibleMediaCategory(video.categories) ? video.category_id || "none" : "none",
+      category_id: video.category_id || "none",
+      is_national_phase: video.is_national_phase,
       video_type: video.video_type || "highlight",
       source_mode: getStoragePathFromUrl(video.video_url) ? "upload" : "external",
       video_url: video.video_url,
@@ -511,6 +543,7 @@ export const AdminGallery = () => {
           title: item.title.trim(),
           description: item.description.trim() || null,
           category_id: bulkPhotoCategoryId === "none" ? null : bulkPhotoCategoryId,
+          is_national_phase: bulkNationalPhase,
           photo_date: bulkPhotoDate,
           image_url: upload.publicUrl,
         });
@@ -531,6 +564,7 @@ export const AdminGallery = () => {
     }
 
     setSavingBulkPhotos(false);
+    if (successCount > 0) void queryClient.invalidateQueries({ queryKey: mediaQueryKey });
     await loadData();
 
     if (errorCount === 0) {
@@ -595,13 +629,14 @@ export const AdminGallery = () => {
         title: photoForm.title.trim(),
         description: photoForm.description.trim() || null,
         category_id: photoForm.category_id === "none" ? null : photoForm.category_id,
+        is_national_phase: photoForm.is_national_phase,
         photo_date: photoForm.photo_date,
         image_url: imageUrl as string,
       };
 
       if (editingPhoto) {
         const previousImageUrl = editingPhoto.image_url;
-        const { error } = await supabase.from("gallery_photos").update(payload).eq("id", editingPhoto.id);
+        const { error } = await supabase.from("gallery_photos").update(payload).eq("id", editingPhoto.id).select("id").single();
         if (error) throw error;
 
         if (photoFile && previousImageUrl !== imageUrl) {
@@ -617,6 +652,7 @@ export const AdminGallery = () => {
 
       setPhotoDialogOpen(false);
       resetPhotoDialog();
+      void queryClient.invalidateQueries({ queryKey: mediaQueryKey });
       await loadData();
     } catch (error) {
       console.error("Error saving photo:", error);
@@ -708,6 +744,7 @@ export const AdminGallery = () => {
         title: videoForm.title.trim(),
         description: videoForm.description.trim() || null,
         category_id: videoForm.category_id === "none" ? null : videoForm.category_id,
+        is_national_phase: videoForm.is_national_phase,
         video_type: videoForm.video_type,
         video_url: videoUrl,
         thumbnail_url: thumbnailUrl,
@@ -717,7 +754,7 @@ export const AdminGallery = () => {
         const previousVideoUrl = editingVideo.video_url;
         const previousThumbnailUrl = editingVideo.thumbnail_url;
 
-        const { error } = await supabase.from("featured_videos").update(payload).eq("id", editingVideo.id);
+        const { error } = await supabase.from("featured_videos").update(payload).eq("id", editingVideo.id).select("id").single();
         if (error) throw error;
 
         if (videoFile && previousVideoUrl !== videoUrl) {
@@ -739,6 +776,7 @@ export const AdminGallery = () => {
 
       setVideoDialogOpen(false);
       resetVideoDialog();
+      void queryClient.invalidateQueries({ queryKey: mediaQueryKey });
       await loadData();
     } catch (error) {
       console.error("Error saving video:", error);
@@ -842,6 +880,7 @@ export const AdminGallery = () => {
 
       await deleteManagedAsset(photo.image_url);
       toast({ title: "Foto eliminada" });
+      void queryClient.invalidateQueries({ queryKey: mediaQueryKey });
       await loadData();
     } catch (error) {
       console.error("Error deleting photo:", error);
@@ -863,6 +902,7 @@ export const AdminGallery = () => {
       await deleteManagedAsset(video.video_url);
       await deleteManagedAsset(video.thumbnail_url);
       toast({ title: "Video eliminado" });
+      void queryClient.invalidateQueries({ queryKey: mediaQueryKey });
       await loadData();
     } catch (error) {
       console.error("Error deleting video:", error);
@@ -956,6 +996,7 @@ export const AdminGallery = () => {
                         </CardDescription>
                       </div>
                       {isVisibleMediaCategory(photo.categories) ? <Badge variant="secondary">{photo.categories?.name}</Badge> : null}
+                      {photo.is_national_phase && <Badge variant="outline">Fase Nacional</Badge>}
                     </div>
                   </CardHeader>
                   <CardContent className="space-y-4">
@@ -1016,6 +1057,7 @@ export const AdminGallery = () => {
                   <CardContent className="space-y-4">
                     <div className="flex flex-wrap gap-2">
                       {isVisibleMediaCategory(video.categories) ? <Badge variant="secondary">{video.categories?.name}</Badge> : null}
+                      {video.is_national_phase && <Badge variant="outline">Fase Nacional</Badge>}
                       <Badge variant="secondary">{getStoragePathFromUrl(video.video_url) ? "Archivo subido" : "URL externa"}</Badge>
                     </div>
                     <a href={video.video_url} target="_blank" rel="noopener noreferrer" className="block truncate text-sm text-primary underline">
@@ -1150,6 +1192,12 @@ export const AdminGallery = () => {
               </div>
             </div>
 
+            <NationalPhaseField
+              checked={bulkNationalPhase}
+              onChange={setBulkNationalPhase}
+              disabled={savingBulkPhotos || bulkPhotoItems.some((item) => item.uploaded)}
+            />
+
             {bulkPhotoItems.length > 0 ? (
               <div className="grid max-h-[60vh] gap-4 overflow-y-auto pr-1 md:grid-cols-2">
                 {bulkPhotoItems.map((item, index) => (
@@ -1251,6 +1299,9 @@ export const AdminGallery = () => {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">Sin categoría</SelectItem>
+                    {editingPhoto?.category_id && !isVisibleMediaCategory(editingPhoto.categories) && (
+                      <SelectItem value={editingPhoto.category_id}>{editingPhoto.categories?.name || "Categoría actual"}</SelectItem>
+                    )}
                     {categoryOptions.map((category) => (
                       <SelectItem key={category.value} value={category.value}>
                         {category.label}
@@ -1265,6 +1316,12 @@ export const AdminGallery = () => {
                 <Input id="photo-date" type="date" value={photoForm.photo_date} onChange={(event) => setPhotoForm((current) => ({ ...current, photo_date: event.target.value }))} />
               </div>
             </div>
+
+            <NationalPhaseField
+              checked={photoForm.is_national_phase}
+              onChange={(checked) => setPhotoForm((current) => ({ ...current, is_national_phase: checked }))}
+              disabled={savingPhoto}
+            />
 
             <div className="grid gap-2">
               <Label htmlFor="photo-file">Imagen</Label>
@@ -1324,6 +1381,9 @@ export const AdminGallery = () => {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">Sin categoría</SelectItem>
+                    {editingVideo?.category_id && !isVisibleMediaCategory(editingVideo.categories) && (
+                      <SelectItem value={editingVideo.category_id}>{editingVideo.categories?.name || "Categoría actual"}</SelectItem>
+                    )}
                     {categoryOptions.map((category) => (
                       <SelectItem key={category.value} value={category.value}>
                         {category.label}
@@ -1347,6 +1407,12 @@ export const AdminGallery = () => {
                 </Select>
               </div>
             </div>
+
+            <NationalPhaseField
+              checked={videoForm.is_national_phase}
+              onChange={(checked) => setVideoForm((current) => ({ ...current, is_national_phase: checked }))}
+              disabled={savingVideo}
+            />
 
             <div className="grid gap-2">
               <Label>Origen del video</Label>
