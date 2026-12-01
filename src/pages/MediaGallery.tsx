@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
@@ -8,10 +9,12 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Calendar, Download, Play, Image as ImageIcon, Video, Radio } from "lucide-react";
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { isVisibleMediaCategory } from "@/lib/mediaCategories";
+import { fetchMediaItem, getMediaKind, mediaQueryKey } from "@/lib/mediaItems";
 
 const getEmbeddedVideoUrl = (url: string) => {
   try {
@@ -68,8 +71,69 @@ const isDirectVideoFile = (url: string) => {
 };
 
 type Orientation = "portrait" | "landscape";
+const mediaIdPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
+function MediaItemPreview({ item }: { item: NonNullable<Awaited<ReturnType<typeof fetchMediaItem>>> }) {
+  const [unavailable, setUnavailable] = useState(false);
+
+  if (item.kind === "foto") {
+    return unavailable ? <p role="status">No se pudo cargar la foto.</p> : (
+      <img
+        src={item.image_url}
+        alt={item.title}
+        className="max-h-[65dvh] w-full rounded-md object-contain"
+        onError={() => setUnavailable(true)}
+      />
+    );
+  }
+
+  const videoUrl = /^https?:\/\//i.test(item.video_url) ? item.video_url : null;
+  const embedUrl = videoUrl && getEmbeddedVideoUrl(videoUrl);
+
+  return (
+    <>
+      {videoUrl && !unavailable && isDirectVideoFile(videoUrl) ? (
+        <video
+          src={videoUrl}
+          poster={item.thumbnail_url ?? undefined}
+          className="max-h-[65dvh] w-full rounded-md bg-black"
+          controls
+          playsInline
+          preload="metadata"
+          onError={() => setUnavailable(true)}
+        />
+      ) : embedUrl && !unavailable ? (
+        <iframe
+          src={embedUrl}
+          title={item.title}
+          className="aspect-video max-h-[65dvh] w-full rounded-md bg-black"
+          allow="encrypted-media; picture-in-picture"
+          allowFullScreen
+        />
+      ) : (
+        <p role="status">No se pudo cargar el reproductor.</p>
+      )}
+      {videoUrl && (
+        <Button asChild variant="outline" className="justify-self-start">
+          <a href={videoUrl} target="_blank" rel="noopener noreferrer">Abrir video original</a>
+        </Button>
+      )}
+    </>
+  );
+}
 
 const MediaGallery = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const mediaKind = getMediaKind(searchParams.get("tipo"));
+  const mediaId = searchParams.get("pieza");
+  const { data: mediaItem, isFetching: isLoadingItem } = useQuery({
+    queryKey: [...mediaQueryKey, "item", mediaKind, mediaId],
+    queryFn: () => (mediaKind && mediaId ? fetchMediaItem(mediaKind, mediaId) : null),
+    enabled: Boolean(mediaKind && mediaId && mediaIdPattern.test(mediaId)),
+    retry: false,
+  });
+
   const [selectedCategory, setSelectedCategory] = useState<string | null>(null);
   const [playingVideoId, setPlayingVideoId] = useState<string | null>(null);
   const [orientations, setOrientations] = useState<Record<string, Orientation>>({});
@@ -162,11 +226,11 @@ const MediaGallery = () => {
       
       <main className="container mx-auto px-4 py-8 mt-20">
         <div className="mb-8">
-          <h1 className="text-4xl font-bold mb-2">Medios y Multimedia</h1>
+          <h1 ref={headingRef} tabIndex={-1} className="text-4xl font-bold mb-2">Medios y Multimedia</h1>
           <p className="text-muted-foreground">Revive los mejores momentos del torneo</p>
         </div>
 
-        <Tabs defaultValue="photos" className="w-full">
+        <Tabs key={mediaKind} defaultValue={mediaKind === "video" ? "videos" : "photos"} className="w-full">
           <TabsList className="grid w-full grid-cols-3 mb-8">
             <TabsTrigger value="photos" className="flex items-center gap-2">
               <ImageIcon className="h-4 w-4" />
@@ -473,6 +537,33 @@ const MediaGallery = () => {
             )}
           </TabsContent>
         </Tabs>
+        <Dialog
+          open={mediaId !== null}
+          onOpenChange={(open) => {
+            if (open) return;
+            const nextParams = new URLSearchParams(searchParams);
+            nextParams.delete("pieza");
+            setSearchParams(nextParams, { replace: true });
+          }}
+        >
+          <DialogContent
+            className="max-h-[90dvh] max-w-3xl overflow-y-auto"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              headingRef.current?.focus();
+            }}
+          >
+            <DialogHeader className="min-w-0 pr-6">
+              <DialogTitle className="break-words">{mediaItem?.title ?? "Multimedia"}</DialogTitle>
+              <DialogDescription className={mediaItem?.description ? "break-words" : "sr-only"}>
+                {mediaItem?.description || "Vista de la pieza seleccionada"}
+              </DialogDescription>
+            </DialogHeader>
+            {mediaItem ? <MediaItemPreview key={`${mediaKind}-${mediaId}`} item={mediaItem} /> : (
+              <p role="status">{isLoadingItem ? "Cargando multimedia…" : "Esta pieza ya no está disponible."}</p>
+            )}
+          </DialogContent>
+        </Dialog>
       </main>
 
       <Footer />
