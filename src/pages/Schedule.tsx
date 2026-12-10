@@ -13,6 +13,8 @@ import { format, parseISO } from "date-fns";
 import { es } from "date-fns/locale";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useSearchParams } from "react-router-dom";
+import NationalResults from "./NationalResults";
 
 interface Match {
   id: string;
@@ -76,6 +78,11 @@ interface KnockoutMatch {
 }
 
 export default function Schedule() {
+  const [params] = useSearchParams();
+  return params.get("fase") === "nacional" ? <NationalResults /> : <TournamentSchedule />;
+}
+
+function TournamentSchedule() {
   const [matches, setMatches] = useState<Match[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<string>("all");

@@ -16,14 +16,16 @@ import {
 import copaTelmexLogo from "@/assets/copa-telmex-logo.png";
 import fundacionLogo from "@/assets/fundacion-telmex-logo-white.png";
 
+const nationalResultsPath = "/schedule?fase=nacional";
+
 export const Navbar = () => {
   const navigate = useNavigate();
   const { toast } = useToast();
   const [isOpen, setIsOpen] = useState(false);
   const [user, setUser] = useState<any>(null);
   const [isAdmin, setIsAdmin] = useState(false);
-  const desktopVisibility = user ? "hidden 2xl:flex" : "hidden xl:flex";
-  const compactVisibility = user ? "2xl:hidden" : "xl:hidden";
+  const desktopVisibility = user ? "hidden 2xl:flex" : "hidden min-[1400px]:flex";
+  const compactVisibility = user ? "2xl:hidden" : "min-[1400px]:hidden";
 
   const handleChangePassword = async () => {
     if (!user?.email) return;
@@ -78,6 +80,7 @@ export const Navbar = () => {
     { name: "Información", href: "/tournament-info", disabled: false },
     { name: "Reglamento", href: "/reglamento-lineamientos-ctt-2026.pdf", disabled: false, newTab: true },
     { name: "Calendario", href: "/calendario", disabled: false },
+    { name: "Fase Nacional", href: nationalResultsPath, disabled: false },
     { name: "Multimedia", href: "/media", disabled: false },
     { name: "Noticias", href: "/noticias", disabled: false },
     { name: "Contacto", href: "/contacto", disabled: false },
@@ -124,7 +127,7 @@ export const Navbar = () => {
                         const element = document.querySelector(link.href.substring(1));
                         element?.scrollIntoView({ behavior: "smooth" });
                       }, 100);
-                    } else if (link.href === "/tournament-info" || link.href === "/schedule" || link.href === "/contacto" || link.href === "/calendario" || link.href === "/media" || link.href === "/noticias") {
+                    } else if (link.href === nationalResultsPath || link.href === "/tournament-info" || link.href === "/schedule" || link.href === "/contacto" || link.href === "/calendario" || link.href === "/media" || link.href === "/noticias") {
                       e.preventDefault();
                       navigate(link.href);
                     }
@@ -220,6 +223,8 @@ export const Navbar = () => {
           {/* Mobile Menu Button */}
           <button
             onClick={() => setIsOpen(!isOpen)}
+            aria-label={isOpen ? "Cerrar menú" : "Abrir menú"}
+            aria-expanded={isOpen}
             className={`${compactVisibility} p-2 text-white hover:text-primary rounded-lg transition-colors`}
           >
             {isOpen ? <X size={24} /> : <Menu size={24} />}
@@ -253,7 +258,7 @@ export const Navbar = () => {
                           const element = document.querySelector(link.href.substring(1));
                           element?.scrollIntoView({ behavior: "smooth" });
                         }, 100);
-                      } else if (link.href === "/tournament-info" || link.href === "/schedule" || link.href === "/contacto" || link.href === "/calendario" || link.href === "/media" || link.href === "/noticias") {
+                      } else if (link.href === nationalResultsPath || link.href === "/tournament-info" || link.href === "/schedule" || link.href === "/contacto" || link.href === "/calendario" || link.href === "/media" || link.href === "/noticias") {
                         e.preventDefault();
                         navigate(link.href);
                       }

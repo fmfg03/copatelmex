@@ -3,6 +3,8 @@ import { Footer } from "@/components/Footer";
 import { FloatingWhatsApp } from "@/components/FloatingWhatsApp";
 import { Calendar, MapPin, Trophy, Users, ClipboardCheck, Shuffle, Hotel, Radio } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Link } from "react-router-dom";
 
 const phases = [
   {
@@ -95,6 +97,9 @@ const TournamentCalendar = () => {
           <p className="text-lg md:text-xl opacity-90 max-w-2xl mx-auto">
             Copa Telmex Telcel 2026 — Categoría Femenil, Juvenil y Varonil
           </p>
+          <Button asChild variant="outline" className="mt-6 text-foreground">
+            <Link to="/schedule?fase=nacional">Ver partidos y posiciones</Link>
+          </Button>
         </div>
       </section>
 
