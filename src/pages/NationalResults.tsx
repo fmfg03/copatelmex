@@ -122,7 +122,7 @@ function ResultsPanel({ category, view }: { category: NationalCategory; view: Na
 }
 
 export default function NationalResults() {
-  const [category, setCategory] = useState<NationalCategory>("juvenil");
+  const [category, setCategory] = useState<NationalCategory>("varonil");
   return (
     <div className="min-h-screen bg-background">
       <Navbar />
