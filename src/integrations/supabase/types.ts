@@ -259,6 +259,7 @@ export type Database = {
           created_at: string | null
           description: string | null
           id: string
+          is_national_phase: boolean
           thumbnail_url: string | null
           title: string
           video_type: string | null
@@ -269,6 +270,7 @@ export type Database = {
           created_at?: string | null
           description?: string | null
           id?: string
+          is_national_phase?: boolean
           thumbnail_url?: string | null
           title: string
           video_type?: string | null
@@ -279,6 +281,7 @@ export type Database = {
           created_at?: string | null
           description?: string | null
           id?: string
+          is_national_phase?: boolean
           thumbnail_url?: string | null
           title?: string
           video_type?: string | null
@@ -301,6 +304,7 @@ export type Database = {
           description: string | null
           id: string
           image_url: string
+          is_national_phase: boolean
           photo_date: string
           title: string
         }
@@ -310,6 +314,7 @@ export type Database = {
           description?: string | null
           id?: string
           image_url: string
+          is_national_phase?: boolean
           photo_date: string
           title: string
         }
@@ -319,6 +324,7 @@ export type Database = {
           description?: string | null
           id?: string
           image_url?: string
+          is_national_phase?: boolean
           photo_date?: string
           title?: string
         }

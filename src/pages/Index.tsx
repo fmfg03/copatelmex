@@ -5,6 +5,7 @@ import { TournamentInfo } from "@/components/TournamentInfo";
 import { SponsorsCarousel } from "@/components/SponsorsCarousel";
 import { Categories } from "@/components/Categories";
 import { NewsSection } from "@/components/NewsSection";
+import { HomeNationalMedia } from "@/components/HomeNationalMedia";
 import { VideoFeedSection } from "@/components/VideoFeedSection";
 import { Footer } from "@/components/Footer";
 import { FloatingWhatsApp } from "@/components/FloatingWhatsApp";
@@ -15,6 +16,7 @@ const Index = () => {
       <Navbar />
       <Hero />
       <NewsSection />
+      <HomeNationalMedia />
       <PromoSpotSection />
       <TournamentInfo />
       <Categories />
