@@ -9,7 +9,6 @@ import { HomeMedia } from "@/components/HomeMedia";
 import { VideoFeedSection } from "@/components/VideoFeedSection";
 import { Footer } from "@/components/Footer";
 import { FloatingWhatsApp } from "@/components/FloatingWhatsApp";
-import { showHomeRegistrationContent } from "@/lib/homeRegistration";
 
 const Index = () => {
   return (
@@ -20,7 +19,7 @@ const Index = () => {
       <HomeMedia />
       <TournamentInfo />
       <StateChampionsSection />
-      {showHomeRegistrationContent && <Categories />}
+      <Categories />
       <SponsorsCarousel />
       <VideoFeedSection />
       <Footer />
