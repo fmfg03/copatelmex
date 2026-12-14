@@ -259,6 +259,7 @@ export type Database = {
           created_at: string | null
           description: string | null
           id: string
+          is_national_phase: boolean
           thumbnail_url: string | null
           title: string
           video_type: string | null
@@ -269,6 +270,7 @@ export type Database = {
           created_at?: string | null
           description?: string | null
           id?: string
+          is_national_phase?: boolean
           thumbnail_url?: string | null
           title: string
           video_type?: string | null
@@ -279,6 +281,7 @@ export type Database = {
           created_at?: string | null
           description?: string | null
           id?: string
+          is_national_phase?: boolean
           thumbnail_url?: string | null
           title?: string
           video_type?: string | null
@@ -296,33 +299,46 @@ export type Database = {
       }
       gallery_photos: {
         Row: {
+          album_id: string | null
           category_id: string | null
           created_at: string | null
           description: string | null
           id: string
           image_url: string
+          is_national_phase: boolean
           photo_date: string
           title: string
         }
         Insert: {
+          album_id?: string | null
           category_id?: string | null
           created_at?: string | null
           description?: string | null
           id?: string
           image_url: string
+          is_national_phase?: boolean
           photo_date: string
           title: string
         }
         Update: {
+          album_id?: string | null
           category_id?: string | null
           created_at?: string | null
           description?: string | null
           id?: string
           image_url?: string
+          is_national_phase?: boolean
           photo_date?: string
           title?: string
         }
         Relationships: [
+          {
+            foreignKeyName: "gallery_photos_album_id_fkey"
+            columns: ["album_id"]
+            isOneToOne: false
+            referencedRelation: "media_albums"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "gallery_photos_category_id_fkey"
             columns: ["category_id"]
@@ -699,6 +715,30 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      media_albums: {
+        Row: {
+          album_date: string
+          category: string
+          created_at: string
+          id: string
+          title: string
+        }
+        Insert: {
+          album_date: string
+          category: string
+          created_at?: string
+          id?: string
+          title: string
+        }
+        Update: {
+          album_date?: string
+          category?: string
+          created_at?: string
+          id?: string
+          title?: string
+        }
+        Relationships: []
       }
       news: {
         Row: {

@@ -1,5 +1,6 @@
 import { Facebook, Instagram, Twitter, Youtube } from "lucide-react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { showHomeRegistrationContent } from "@/lib/homeRegistration";
 import copaTelmexLogo from "@/assets/copa-telmex-logo.png";
 import fundacionLogo from "@/assets/fundacion-telmex-logo-white.png";
 
@@ -11,7 +12,7 @@ export const Footer = () => {
   const quickLinks = [
     { name: "Inicio", target: "#inicio" },
     { name: "Información", target: "#informacion" },
-    { name: "Categorías", target: "#categorias" },
+    ...(showHomeRegistrationContent ? [{ name: "Categorías", target: "#categorias" }] : []),
   ];
 
   const handleQuickLink = (target: string) => {

@@ -1,10 +1,11 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import { Menu, X, LogOut, User, Users, ChevronDown, Shield, Key } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { supabase } from "@/integrations/supabase/client";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { useToast } from "@/hooks/use-toast";
+import { showHomeRegistrationContent } from "@/lib/homeRegistration";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,6 +21,8 @@ const nationalResultsPath = "/schedule?fase=nacional";
 
 export const Navbar = () => {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  const showRegistrationButton = pathname !== "/" || showHomeRegistrationContent;
   const { toast } = useToast();
   const [isOpen, setIsOpen] = useState(false);
   const [user, setUser] = useState<any>(null);
@@ -153,12 +156,14 @@ export const Navbar = () => {
 
           {/* User Menu */}
           <div className={`${desktopVisibility} items-center gap-2 shrink-0`}>
-            <Button
-              onClick={() => navigate("/inscripcion")}
-              className="bg-white text-secondary hover:bg-white/90 font-bold"
-            >
-              Quiero inscribir a mi equipo
-            </Button>
+            {showRegistrationButton && (
+              <Button
+                onClick={() => navigate("/inscripcion")}
+                className="bg-white text-secondary hover:bg-white/90 font-bold"
+              >
+                Quiero inscribir a mi equipo
+              </Button>
+            )}
             <ThemeToggle />
             {user && (
               <DropdownMenu>
@@ -280,17 +285,19 @@ export const Navbar = () => {
                   </a>
                 </div>
               ))}
-              <div className="px-4 py-2">
-                <Button
-                  onClick={() => {
-                    setIsOpen(false);
-                    navigate("/inscripcion");
-                  }}
-                  className="w-full bg-white text-secondary hover:bg-white/90 font-bold"
-                >
-                  Quiero inscribir a mi equipo
-                </Button>
-              </div>
+              {showRegistrationButton && (
+                <div className="px-4 py-2">
+                  <Button
+                    onClick={() => {
+                      setIsOpen(false);
+                      navigate("/inscripcion");
+                    }}
+                    className="w-full bg-white text-secondary hover:bg-white/90 font-bold"
+                  >
+                    Quiero inscribir a mi equipo
+                  </Button>
+                </div>
+              )}
               <div className="px-4 py-2">
                 <ThemeToggle />
               </div>

@@ -115,11 +115,12 @@ await check('Photo preparation: complete wide team retained, optimized WebP 900 
 for (const publicFailure of [false, true]) await check(`Home fallback: ${publicFailure ? 'RPC failure' : 'no published states'}`, async () => {
   const { page, context, calls } = await fixture({ publicFailure });
   try {
-    await page.goto(base);
-    await page.getByTestId('promo-spot').waitFor();
-    await page.waitForTimeout(500);
+    await Promise.all([
+      page.waitForResponse(response => response.url().endsWith('/rpc/get_published_state_champions')),
+      page.goto(base),
+    ]);
+    await page.getByRole('heading', { name: 'Galerías y videos' }).waitFor();
     assert.equal(await page.getByTestId('state-champions-banner').count(), 0);
-    assert.equal(await page.getByTestId('spot-champions-layout').evaluate(el => getComputedStyle(el).display), 'block');
     assert(calls.some(call => call.name === 'get_published_state_champions'));
   } finally { await context.close(); }
 });
@@ -157,23 +158,24 @@ await check('One state: three labels and uniform images, no rotation controls', 
     assert.equal(await banner.getByRole('button').count(), 0);
     const sizes = await banner.locator('img').evaluateAll(images => images.map(el => ({ width: el.getAttribute('width'), height: el.getAttribute('height'), fit: getComputedStyle(el).objectFit })));
     assert(sizes.every(size => size.width === '900' && size.height === '600' && size.fit === 'contain'));
-    await screenshot(page, 'public-desktop', page.getByTestId('spot-champions-layout'));
+    await screenshot(page, 'public-desktop', banner);
   } finally { await context.close(); }
 });
 
-await check('Desktop: half-width spot/banner; alphabetical navigation, six-second timer and pause', async () => {
+await check('Desktop: champions below tournament info; alphabetical navigation, six-second timer and pause', async () => {
   const { page, context } = await fixture({ published: [publicState('Zacatecas'), publicState('Aguascalientes')] });
   try {
     await page.goto(base); await page.getByTestId('champions-state').waitFor();
     const state = page.getByTestId('champions-state');
     assert.equal(await state.textContent(), 'Aguascalientes');
-    const spot = await page.getByTestId('promo-spot').boundingBox();
+    const info = await page.locator('#informacion').boundingBox();
     const banner = await page.getByTestId('state-champions-banner').boundingBox();
-    assert(Math.abs(spot.width - banner.width) < 2 && banner.x > spot.x + spot.width && Math.abs(spot.y - banner.y) < 2);
+    assert(banner.y >= info.y + info.height);
     await page.waitForTimeout(6300);
     assert.equal(await state.textContent(), 'Zacatecas');
     await page.getByRole('button', { name: 'Pausar rotación', exact: true }).click();
-    await page.mouse.move(0, 0); await page.getByTestId('promo-spot').click();
+    await page.getByRole('link', { name: 'Ver toda la multimedia' }).focus();
+    await page.mouse.move(0, 0);
     await page.waitForTimeout(6300);
     assert.equal(await state.textContent(), 'Zacatecas');
     await page.getByRole('button', { name: 'Estado siguiente', exact: true }).click();
@@ -186,7 +188,7 @@ await check('Desktop: half-width spot/banner; alphabetical navigation, six-secon
     assert.equal(await state.textContent(), 'Zacatecas');
     await page.getByRole('button', { name: 'Reanudar rotación', exact: true }).click();
     assert.equal(await page.getByRole('button', { name: 'Pausar rotación', exact: true }).count(), 1);
-    await page.getByTestId('promo-spot').getByRole('button', { name: 'Activar sonido', exact: true }).focus();
+    await page.getByRole('link', { name: 'Ver toda la multimedia' }).focus();
     await page.mouse.move(0, 0);
     await page.waitForTimeout(6300);
     await page.waitForFunction(() => document.querySelector('[data-testid="champions-state"]')?.textContent === 'Aguascalientes', undefined, { timeout: 2000 });
@@ -194,17 +196,18 @@ await check('Desktop: half-width spot/banner; alphabetical navigation, six-secon
   } finally { await context.close(); }
 });
 
-await check('Mobile: spot above banner, three categories visible, no horizontal overflow', async () => {
+await check('Mobile: champions below tournament info, three categories visible, no horizontal overflow', async () => {
   const { page, context } = await fixture({ published: [publicState('Aguascalientes')], viewport: { width: 390, height: 844 } });
   try {
     await page.goto(base); await page.getByTestId('champions-state').waitFor();
-    const spot = await page.getByTestId('promo-spot').boundingBox();
-    const banner = await page.getByTestId('state-champions-banner').boundingBox();
-    assert(banner.y >= spot.y + spot.height);
+    const info = await page.locator('#informacion').boundingBox();
+    const bannerLocator = page.getByTestId('state-champions-banner');
+    const banner = await bannerLocator.boundingBox();
+    assert(banner.y >= info.y + info.height);
     assert(banner.x >= 0 && banner.x + banner.width <= 390);
     const images = await page.getByTestId('state-champions-banner').locator('img').evaluateAll(els => els.map(el => el.getBoundingClientRect().width));
     assert.equal(images.length, 3); assert(images.every(width => width > 200));
-    await screenshot(page, 'public-mobile', page.getByTestId('spot-champions-layout'));
+    await screenshot(page, 'public-mobile', bannerLocator);
   } finally { await context.close(); }
 });
 
@@ -215,7 +218,7 @@ await check('Focus retains rotation stop after mouse leaves; blur resumes automa
     await page.getByRole('button', { name: 'Estado siguiente', exact: true }).focus();
     await page.mouse.move(0, 0); await page.waitForTimeout(6300);
     assert.equal(await page.getByTestId('champions-state').textContent(), 'Aguascalientes');
-    await page.getByTestId('promo-spot').getByRole('button', { name: 'Activar sonido', exact: true }).focus();
+    await page.getByRole('link', { name: 'Ver toda la multimedia' }).focus();
     await page.waitForTimeout(6300);
     assert.equal(await page.getByTestId('champions-state').textContent(), 'Zacatecas');
   } finally { await context.close(); }
@@ -537,7 +540,7 @@ for (const [label, viewport] of [['desktop', { width: 1440, height: 1000 }], ['m
     assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
     const longName = banner.getByText(names.femenil, { exact: true });
     assert(await longName.evaluate(el => el.getBoundingClientRect().height > parseFloat(getComputedStyle(el).lineHeight) * 1.5));
-    await screenshot(page, `public-team-names-${label}`, page.getByTestId('spot-champions-layout'));
+    await screenshot(page, `public-team-names-${label}`, banner);
   } finally { await context.close(); }
 });
 
