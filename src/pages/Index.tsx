@@ -1,13 +1,15 @@
 import { Navbar } from "@/components/Navbar";
 import { Hero } from "@/components/Hero";
-import { PromoSpotSection } from "@/components/PromoSpotSection";
+import { StateChampionsSection } from "@/components/StateChampionsSection";
 import { TournamentInfo } from "@/components/TournamentInfo";
 import { SponsorsCarousel } from "@/components/SponsorsCarousel";
 import { Categories } from "@/components/Categories";
 import { NewsSection } from "@/components/NewsSection";
+import { HomeMedia } from "@/components/HomeMedia";
 import { VideoFeedSection } from "@/components/VideoFeedSection";
 import { Footer } from "@/components/Footer";
 import { FloatingWhatsApp } from "@/components/FloatingWhatsApp";
+import { showHomeRegistrationContent } from "@/lib/homeRegistration";
 
 const Index = () => {
   return (
@@ -15,9 +17,10 @@ const Index = () => {
       <Navbar />
       <Hero />
       <NewsSection />
-      <PromoSpotSection />
+      <HomeMedia />
       <TournamentInfo />
-      <Categories />
+      <StateChampionsSection />
+      {showHomeRegistrationContent && <Categories />}
       <SponsorsCarousel />
       <VideoFeedSection />
       <Footer />

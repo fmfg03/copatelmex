@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import type { Tables, TablesInsert } from "@/integrations/supabase/types";
+import { galleryAlbumPhotosKey, useGalleryAlbumPhotos } from "@/hooks/useGalleryAlbumPhotos";
+import { formatMediaDate, MEDIA_ALBUM_CATEGORIES } from "@/lib/mediaAlbums";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -14,6 +18,7 @@ import { Calendar, Image as ImageIcon, Loader2, Pencil, Plus, Radio, Trash2, Upl
 import { format } from "date-fns";
 import { es } from "date-fns/locale";
 import { isVisibleMediaCategory } from "@/lib/mediaCategories";
+import { mediaQueryKey } from "@/lib/mediaItems";
 
 const GALLERY_MEDIA_BUCKET = "gallery-media";
 const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
@@ -24,15 +29,41 @@ type Category = {
   name: string;
 };
 
-type GalleryPhoto = {
-  id: string;
-  title: string;
-  description: string | null;
-  image_url: string;
-  category_id: string | null;
-  photo_date: string;
-  created_at: string | null;
-  categories?: { name: string } | null;
+type GalleryPhoto = Tables<"gallery_photos">;
+type MediaAlbum = Tables<"media_albums">;
+type AlbumFormState = Pick<TablesInsert<"media_albums">, "album_date" | "category" | "title">;
+
+const emptyAlbumForm: AlbumFormState = {
+  category: "",
+  title: "",
+  album_date: "",
+};
+
+const NO_ALBUM = "unassigned";
+
+async function loadMediaAlbums(signal: AbortSignal) {
+  const albums: MediaAlbum[] = [];
+  const pageSize = 200;
+  let hasMore = true;
+  while (hasMore) {
+    const { data, error } = await supabase
+      .from("media_albums")
+      .select("*")
+      .order("album_date", { ascending: false })
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(albums.length, albums.length + pageSize - 1)
+      .abortSignal(signal);
+    if (error) throw error;
+    albums.push(...data);
+    hasMore = data.length === pageSize;
+  }
+  return albums;
+}
+
+const albumOptionLabel = (album: MediaAlbum) => {
+  const category = MEDIA_ALBUM_CATEGORIES.find((item) => item.value === album.category)?.label;
+  return `${category} · ${album.title} · ${formatMediaDate(album.album_date)}`;
 };
 
 type FeaturedVideo = {
@@ -43,6 +74,7 @@ type FeaturedVideo = {
   thumbnail_url: string | null;
   video_type: string | null;
   category_id: string | null;
+  is_national_phase: boolean;
   created_at: string | null;
   categories?: { name: string } | null;
 };
@@ -61,8 +93,8 @@ type LiveStream = {
 type PhotoFormState = {
   title: string;
   description: string;
-  category_id: string;
-  photo_date: string;
+  album_id: string;
+  is_national_phase: boolean;
   image_url: string;
 };
 
@@ -70,6 +102,7 @@ type VideoFormState = {
   title: string;
   description: string;
   category_id: string;
+  is_national_phase: boolean;
   video_type: string;
   source_mode: "upload" | "external";
   video_url: string;
@@ -87,11 +120,13 @@ type StreamFormState = {
 };
 
 type BulkGalleryPhotoItem = {
+  id: string;
   file: File;
   preview: string;
   title: string;
   description: string;
   uploading: boolean;
+  writeAttempted: boolean;
   uploaded: boolean;
   error: string | null;
 };
@@ -99,8 +134,8 @@ type BulkGalleryPhotoItem = {
 const emptyPhotoForm: PhotoFormState = {
   title: "",
   description: "",
-  category_id: "none",
-  photo_date: new Date().toISOString().slice(0, 10),
+  album_id: "",
+  is_national_phase: false,
   image_url: "",
 };
 
@@ -108,6 +143,7 @@ const emptyVideoForm: VideoFormState = {
   title: "",
   description: "",
   category_id: "none",
+  is_national_phase: false,
   video_type: "highlight",
   source_mode: "upload",
   video_url: "",
@@ -200,12 +236,15 @@ const getStoragePathFromUrl = (url: string) => {
   return decodeURIComponent(url.slice(index + marker.length));
 };
 
-const uploadPublicFile = async (folder: string, file: File) => {
+const uploadPublicFile = async (folder: string, file: File, assetId?: string) => {
   const ext = file.name.split(".").pop() || "bin";
   const baseName = file.name.replace(/\.[^.]+$/, "").replace(/[^a-zA-Z0-9.-]/g, "-");
-  const fileName = `${folder}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${baseName}.${ext}`;
+  const prefix = assetId ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  const fileName = `${folder}/${prefix}-${baseName}.${ext}`;
 
-  const { error: uploadError } = await supabase.storage.from(GALLERY_MEDIA_BUCKET).upload(fileName, file);
+  const { error: uploadError } = await supabase.storage
+    .from(GALLERY_MEDIA_BUCKET)
+    .upload(fileName, file, { upsert: assetId !== undefined });
   if (uploadError) throw uploadError;
 
   const {
@@ -226,12 +265,50 @@ const deleteManagedAsset = async (url: string | null | undefined) => {
   }
 };
 
-export const AdminGallery = () => {
+function NationalPhaseField({ checked, onChange, disabled }: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  disabled: boolean;
+}) {
+  return (
+    <label className="flex items-center gap-2 text-sm font-medium">
+      <input
+        type="checkbox"
+        className="h-4 w-4 accent-primary"
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      Fase Nacional
+    </label>
+  );
+}
+
+export const AdminGallery = ({ canManageAlbums }: { canManageAlbums: boolean }) => {
+  const queryClient = useQueryClient();
+  const adminAlbumsKey = ["admin-media-albums", canManageAlbums] as const;
   const [categories, setCategories] = useState<Category[]>([]);
-  const [photos, setPhotos] = useState<GalleryPhoto[]>([]);
   const [videos, setVideos] = useState<FeaturedVideo[]>([]);
   const [streams, setStreams] = useState<LiveStream[]>([]);
   const [loading, setLoading] = useState(true);
+
+  const [selectedAlbumId, setSelectedAlbumId] = useState("");
+  const [albumDialogOpen, setAlbumDialogOpen] = useState(false);
+  const [albumForm, setAlbumForm] = useState<AlbumFormState>(emptyAlbumForm);
+  const [savingAlbum, setSavingAlbum] = useState(false);
+  const albumSubmission = useRef<{ id: string; key: string } | null>(null);
+  const albumsQuery = useQuery({
+    queryKey: adminAlbumsKey,
+    queryFn: ({ signal }) => loadMediaAlbums(signal),
+  });
+  const albums = albumsQuery.data ?? [];
+  const legacyPhotosQuery = useGalleryAlbumPhotos(null);
+  const hasLegacyPhotos = Boolean(legacyPhotosQuery.data?.pages[0]?.photos.length);
+  const showLegacyPhotos = selectedAlbumId === NO_ALBUM || (!albums.length && hasLegacyPhotos);
+  const selectedAlbum = showLegacyPhotos ? undefined : albums.find((album) => album.id === selectedAlbumId) ?? albums[0];
+  const albumPhotosQuery = useGalleryAlbumPhotos(selectedAlbum?.id);
+  const photosQuery = showLegacyPhotos ? legacyPhotosQuery : albumPhotosQuery;
+  const photos = photosQuery.data?.pages.flatMap((page) => page.photos) ?? [];
 
   const [photoDialogOpen, setPhotoDialogOpen] = useState(false);
   const [bulkPhotoDialogOpen, setBulkPhotoDialogOpen] = useState(false);
@@ -248,8 +325,8 @@ export const AdminGallery = () => {
 
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [bulkPhotoItems, setBulkPhotoItems] = useState<BulkGalleryPhotoItem[]>([]);
-  const [bulkPhotoCategoryId, setBulkPhotoCategoryId] = useState("none");
-  const [bulkPhotoDate, setBulkPhotoDate] = useState(new Date().toISOString().slice(0, 10));
+  const [bulkPhotoAlbum, setBulkPhotoAlbum] = useState<MediaAlbum | null>(null);
+  const [bulkNationalPhase, setBulkNationalPhase] = useState(false);
   const [videoFile, setVideoFile] = useState<File | null>(null);
   const [thumbnailFile, setThumbnailFile] = useState<File | null>(null);
 
@@ -274,20 +351,17 @@ export const AdminGallery = () => {
     setLoading(true);
 
     try {
-      const [categoriesResult, photosResult, videosResult, streamsResult] = await Promise.all([
+      const [categoriesResult, videosResult, streamsResult] = await Promise.all([
         supabase.from("categories").select("id, name").order("name"),
-        supabase.from("gallery_photos").select("*, categories(name)").order("photo_date", { ascending: false }),
         supabase.from("featured_videos").select("*, categories(name)").order("created_at", { ascending: false }),
         supabase.from("live_streams").select("*").order("scheduled_time", { ascending: false }),
       ]);
 
       if (categoriesResult.error) throw categoriesResult.error;
-      if (photosResult.error) throw photosResult.error;
       if (videosResult.error) throw videosResult.error;
       if (streamsResult.error) throw streamsResult.error;
 
       setCategories((categoriesResult.data as Category[]) || []);
-      setPhotos((photosResult.data as GalleryPhoto[]) || []);
       setVideos((videosResult.data as FeaturedVideo[]) || []);
       setStreams((streamsResult.data as LiveStream[]) || []);
     } catch (error) {
@@ -307,6 +381,67 @@ export const AdminGallery = () => {
     [categories],
   );
 
+  const refreshGalleryPhotos = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({ queryKey: galleryAlbumPhotosKey }),
+      queryClient.invalidateQueries({ queryKey: ["media-albums"] }),
+      queryClient.invalidateQueries({ queryKey: mediaQueryKey }),
+    ]);
+  };
+
+  const closeAlbumDialog = () => {
+    setAlbumDialogOpen(false);
+    setAlbumForm(emptyAlbumForm);
+    albumSubmission.current = null;
+  };
+
+  const handleCreateAlbum = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (savingAlbum) return;
+
+    const title = albumForm.title.trim();
+    if (!title || !albumForm.album_date || !MEDIA_ALBUM_CATEGORIES.some((item) => item.value === albumForm.category)) {
+      toast({
+        title: "Completa los datos del álbum",
+        description: "Elige una categoría e indica un nombre y una fecha.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    const payload = { ...albumForm, title };
+    const key = JSON.stringify(payload);
+    const id = albumSubmission.current?.key === key ? albumSubmission.current.id : crypto.randomUUID();
+    albumSubmission.current = { id, key };
+    setSavingAlbum(true);
+
+    try {
+      const { error } = await supabase.from("media_albums").upsert({ ...payload, id }, {
+        onConflict: "id",
+        ignoreDuplicates: true,
+      });
+      if (error) throw error;
+
+      queryClient.setQueryData<MediaAlbum[]>(adminAlbumsKey, (current) => [
+        { ...payload, id, created_at: new Date().toISOString() },
+        ...(current ?? []).filter((album) => album.id !== id),
+      ]);
+      setSelectedAlbumId(id);
+      closeAlbumDialog();
+      toast({ title: "Álbum creado" });
+      void queryClient.invalidateQueries({ queryKey: adminAlbumsKey });
+    } catch (error) {
+      console.error("Error creating media album:", error);
+      toast({
+        title: "No se pudo crear el álbum",
+        description: "Reintenta para guardar los datos.",
+        variant: "destructive",
+      });
+    } finally {
+      setSavingAlbum(false);
+    }
+  };
+
   const resetPhotoDialog = () => {
     setEditingPhoto(null);
     setPhotoForm(emptyPhotoForm);
@@ -319,8 +454,8 @@ export const AdminGallery = () => {
       current.forEach((item) => URL.revokeObjectURL(item.preview));
       return [];
     });
-    setBulkPhotoCategoryId("none");
-    setBulkPhotoDate(new Date().toISOString().slice(0, 10));
+    setBulkPhotoAlbum(null);
+    setBulkNationalPhase(false);
     if (bulkPhotoInputRef.current) bulkPhotoInputRef.current.value = "";
   };
 
@@ -339,7 +474,9 @@ export const AdminGallery = () => {
   };
 
   const openPhotoCreate = () => {
+    if (!selectedAlbum) return;
     resetPhotoDialog();
+    setPhotoForm({ ...emptyPhotoForm, album_id: selectedAlbum.id });
     setPhotoDialogOpen(true);
   };
 
@@ -349,8 +486,8 @@ export const AdminGallery = () => {
     setPhotoForm({
       title: photo.title,
       description: photo.description || "",
-      category_id: isVisibleMediaCategory(photo.categories) ? photo.category_id || "none" : "none",
-      photo_date: photo.photo_date,
+      album_id: photo.album_id ?? NO_ALBUM,
+      is_national_phase: photo.is_national_phase,
       image_url: photo.image_url,
     });
     setPhotoDialogOpen(true);
@@ -362,7 +499,9 @@ export const AdminGallery = () => {
   };
 
   const openBulkPhotoCreate = () => {
+    if (!selectedAlbum) return;
     resetBulkPhotoDialog();
+    setBulkPhotoAlbum(selectedAlbum);
     setBulkPhotoDialogOpen(true);
   };
 
@@ -372,7 +511,8 @@ export const AdminGallery = () => {
     setVideoForm({
       title: video.title,
       description: video.description || "",
-      category_id: isVisibleMediaCategory(video.categories) ? video.category_id || "none" : "none",
+      category_id: video.category_id || "none",
+      is_national_phase: video.is_national_phase,
       video_type: video.video_type || "highlight",
       source_mode: getStoragePathFromUrl(video.video_url) ? "upload" : "external",
       video_url: video.video_url,
@@ -433,11 +573,13 @@ export const AdminGallery = () => {
     }
 
     const newItems: BulkGalleryPhotoItem[] = validFiles.map((file) => ({
+      id: crypto.randomUUID(),
       file,
       preview: URL.createObjectURL(file),
       title: file.name.replace(/\.[^.]+$/, ""),
       description: "",
       uploading: false,
+      writeAttempted: false,
       uploaded: false,
       error: null,
     }));
@@ -446,7 +588,8 @@ export const AdminGallery = () => {
   };
 
   const handleBulkPhotoFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = event.target.files ? Array.from(event.target.files) : [];
+    const files = Array.from(event.currentTarget.files ?? []);
+    event.currentTarget.value = "";
     processBulkPhotoFiles(files);
   };
 
@@ -466,14 +609,7 @@ export const AdminGallery = () => {
   };
 
   const handleSaveBulkPhotos = async () => {
-    if (!bulkPhotoDate) {
-      toast({
-        title: "Fecha requerida",
-        description: "Define una fecha para el lote",
-        variant: "destructive",
-      });
-      return;
-    }
+    if (!bulkPhotoAlbum || savingBulkPhotos) return;
 
     if (bulkPhotoItems.length === 0) {
       toast({
@@ -506,32 +642,35 @@ export const AdminGallery = () => {
       updateBulkPhotoItem(index, { uploading: true, error: null });
 
       try {
-        const upload = await uploadPublicFile("photos", item.file);
-        const { error } = await supabase.from("gallery_photos").insert({
+        const upload = await uploadPublicFile("photos", item.file, item.id);
+        updateBulkPhotoItem(index, { writeAttempted: true });
+        const { error } = await supabase.from("gallery_photos").upsert({
+          id: item.id,
+          album_id: bulkPhotoAlbum.id,
+          is_national_phase: bulkNationalPhase,
           title: item.title.trim(),
           description: item.description.trim() || null,
-          category_id: bulkPhotoCategoryId === "none" ? null : bulkPhotoCategoryId,
-          photo_date: bulkPhotoDate,
+          photo_date: bulkPhotoAlbum.album_date,
           image_url: upload.publicUrl,
-        });
+        }, { onConflict: "id", ignoreDuplicates: true });
 
         if (error) throw error;
 
         updateBulkPhotoItem(index, { uploading: false, uploaded: true, error: null });
         successCount += 1;
-      } catch (error: any) {
+      } catch (error) {
         console.error("Error uploading bulk gallery photo:", error);
         updateBulkPhotoItem(index, {
           uploading: false,
           uploaded: false,
-          error: error?.message || "No se pudo subir esta foto",
+          error: "No se pudo guardar esta foto.",
         });
         errorCount += 1;
       }
     }
 
+    await refreshGalleryPhotos();
     setSavingBulkPhotos(false);
-    await loadData();
 
     if (errorCount === 0) {
       toast({
@@ -563,10 +702,15 @@ export const AdminGallery = () => {
   };
 
   const handleSavePhoto = async () => {
-    if (!photoForm.title.trim() || !photoForm.photo_date) {
+    if (savingPhoto) return;
+    const album = albums.find((item) => item.id === photoForm.album_id);
+    const legacyPhotoDate = photoForm.album_id === NO_ALBUM ? editingPhoto?.photo_date : undefined;
+    const photoDate = album?.album_date ?? legacyPhotoDate;
+
+    if (!photoForm.title.trim() || !photoDate) {
       toast({
         title: "Campos requeridos",
-        description: "Título y fecha son obligatorios",
+        description: "Indica el título y el álbum de la foto.",
         variant: "destructive",
       });
       return;
@@ -594,14 +738,15 @@ export const AdminGallery = () => {
       const payload = {
         title: photoForm.title.trim(),
         description: photoForm.description.trim() || null,
-        category_id: photoForm.category_id === "none" ? null : photoForm.category_id,
-        photo_date: photoForm.photo_date,
+        album_id: album?.id ?? null,
+        is_national_phase: photoForm.is_national_phase,
+        photo_date: photoDate,
         image_url: imageUrl as string,
       };
 
       if (editingPhoto) {
         const previousImageUrl = editingPhoto.image_url;
-        const { error } = await supabase.from("gallery_photos").update(payload).eq("id", editingPhoto.id);
+        const { error } = await supabase.from("gallery_photos").update(payload).eq("id", editingPhoto.id).select("id").single();
         if (error) throw error;
 
         if (photoFile && previousImageUrl !== imageUrl) {
@@ -617,7 +762,7 @@ export const AdminGallery = () => {
 
       setPhotoDialogOpen(false);
       resetPhotoDialog();
-      await loadData();
+      await refreshGalleryPhotos();
     } catch (error) {
       console.error("Error saving photo:", error);
       toast({
@@ -708,6 +853,7 @@ export const AdminGallery = () => {
         title: videoForm.title.trim(),
         description: videoForm.description.trim() || null,
         category_id: videoForm.category_id === "none" ? null : videoForm.category_id,
+        is_national_phase: videoForm.is_national_phase,
         video_type: videoForm.video_type,
         video_url: videoUrl,
         thumbnail_url: thumbnailUrl,
@@ -717,7 +863,7 @@ export const AdminGallery = () => {
         const previousVideoUrl = editingVideo.video_url;
         const previousThumbnailUrl = editingVideo.thumbnail_url;
 
-        const { error } = await supabase.from("featured_videos").update(payload).eq("id", editingVideo.id);
+        const { error } = await supabase.from("featured_videos").update(payload).eq("id", editingVideo.id).select("id").single();
         if (error) throw error;
 
         if (videoFile && previousVideoUrl !== videoUrl) {
@@ -739,6 +885,7 @@ export const AdminGallery = () => {
 
       setVideoDialogOpen(false);
       resetVideoDialog();
+      void queryClient.invalidateQueries({ queryKey: mediaQueryKey });
       await loadData();
     } catch (error) {
       console.error("Error saving video:", error);
@@ -842,7 +989,7 @@ export const AdminGallery = () => {
 
       await deleteManagedAsset(photo.image_url);
       toast({ title: "Foto eliminada" });
-      await loadData();
+      await refreshGalleryPhotos();
     } catch (error) {
       console.error("Error deleting photo:", error);
       toast({
@@ -863,6 +1010,7 @@ export const AdminGallery = () => {
       await deleteManagedAsset(video.video_url);
       await deleteManagedAsset(video.thumbnail_url);
       toast({ title: "Video eliminado" });
+      void queryClient.invalidateQueries({ queryKey: mediaQueryKey });
       await loadData();
     } catch (error) {
       console.error("Error deleting video:", error);
@@ -902,16 +1050,14 @@ export const AdminGallery = () => {
       <div className="space-y-6">
         <div className="flex flex-col gap-2">
           <h2 className="text-2xl font-semibold">Multimedia</h2>
-          <p className="text-sm text-muted-foreground">
-            Administra fotos, shorts y transmisiones para que se publiquen en la sección pública de medios.
-          </p>
+
         </div>
 
         <Tabs defaultValue="photos" className="w-full">
           <TabsList className="grid h-auto w-full grid-cols-1 gap-2 md:grid-cols-3">
             <TabsTrigger value="photos" className="flex items-center gap-2">
               <ImageIcon className="h-4 w-4" />
-              Fotos
+              Álbumes
             </TabsTrigger>
             <TabsTrigger value="videos" className="flex items-center gap-2">
               <Video className="h-4 w-4" />
@@ -924,59 +1070,99 @@ export const AdminGallery = () => {
           </TabsList>
 
           <TabsContent value="photos" className="space-y-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <h3 className="text-lg font-medium">Galería de Fotos</h3>
-                <p className="text-sm text-muted-foreground">Sube imágenes al bucket público y organízalas por categoría.</p>
-              </div>
-              <div className="flex gap-2">
-                <Button variant="outline" onClick={openBulkPhotoCreate}>
-                  <Upload className="mr-2 h-4 w-4" />
-                  Carga masiva
-                </Button>
-                <Button onClick={openPhotoCreate}>
-                  <Plus className="mr-2 h-4 w-4" />
-                  Agregar foto
-                </Button>
-              </div>
+            <div className="flex flex-wrap items-end justify-between gap-3">
+              {albums.length > 0 || showLegacyPhotos ? (
+                <div className="grid w-full max-w-md gap-2">
+                  <Label htmlFor="active-album">Álbum</Label>
+                  <Select value={showLegacyPhotos ? NO_ALBUM : selectedAlbum?.id} onValueChange={setSelectedAlbumId}>
+                    <SelectTrigger id="active-album" className="text-left">
+                      <SelectValue placeholder="Selecciona un álbum" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {albums.map((album) => (
+                        <SelectItem key={album.id} value={album.id}>{albumOptionLabel(album)}</SelectItem>
+                      ))}
+                      {hasLegacyPhotos || showLegacyPhotos ? <SelectItem value={NO_ALBUM}>Fotos sin álbum</SelectItem> : null}
+                    </SelectContent>
+                  </Select>
+                </div>
+              ) : null}
+              {canManageAlbums ? (
+                <div className="flex flex-wrap gap-2">
+                  <Button onClick={() => setAlbumDialogOpen(true)} disabled={albumsQuery.isPending}>
+                    <Plus className="mr-2 h-4 w-4" />
+                    Crear álbum
+                  </Button>
+                  {selectedAlbum ? (
+                    <>
+                      <Button variant="outline" onClick={openBulkPhotoCreate}>
+                        <Upload className="mr-2 h-4 w-4" />
+                        Subir varias fotos
+                      </Button>
+                      <Button variant="outline" onClick={openPhotoCreate}>Agregar foto</Button>
+                    </>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
+
+            {albumsQuery.isPending ? <p role="status">Cargando álbumes…</p> : null}
+            {albumsQuery.isError ? (
+              <div className="space-y-2">
+                <p role="alert">No se pudieron cargar los álbumes.</p>
+                <Button variant="outline" onClick={() => void albumsQuery.refetch()}>Reintentar</Button>
+              </div>
+            ) : null}
+            {albumsQuery.isSuccess && !selectedAlbum && !showLegacyPhotos ? (
+              <p className="text-muted-foreground">
+                {canManageAlbums ? "Crea un álbum para subir fotos." : "Aún no hay álbumes."}
+              </p>
+            ) : null}
+            {photosQuery.isPending && (selectedAlbum || showLegacyPhotos) ? <p role="status">Cargando fotos…</p> : null}
 
             <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
               {photos.map((photo) => (
                 <Card key={photo.id} className="overflow-hidden">
-                  <div className="aspect-video bg-muted">
-                    <img src={photo.image_url} alt={photo.title} className="h-full w-full object-cover" />
+                  <div className="aspect-[3/2] bg-muted">
+                    <img src={photo.image_url} alt={photo.title} loading="lazy" className="h-full w-full object-contain" />
                   </div>
                   <CardHeader>
-                    <div className="flex items-start justify-between gap-3">
-                      <div>
-                        <CardTitle className="text-lg">{photo.title}</CardTitle>
-                        <CardDescription>
-                          {format(new Date(photo.photo_date), "dd 'de' MMMM, yyyy", { locale: es })}
-                        </CardDescription>
-                      </div>
-                      {isVisibleMediaCategory(photo.categories) ? <Badge variant="secondary">{photo.categories?.name}</Badge> : null}
-                    </div>
+                    <CardTitle className="text-lg">{photo.title}</CardTitle>
+                    {photo.is_national_phase && <Badge variant="outline" className="w-fit">Fase Nacional</Badge>}
+                    {showLegacyPhotos ? <CardDescription>{formatMediaDate(photo.photo_date)}</CardDescription> : null}
                   </CardHeader>
-                  <CardContent className="space-y-4">
-                    <p className="min-h-10 text-sm text-muted-foreground">{photo.description || "Sin descripción"}</p>
-                    <div className="flex gap-2">
-                      <Button variant="outline" size="sm" className="flex-1" onClick={() => openPhotoEdit(photo)}>
-                        <Pencil className="mr-2 h-4 w-4" />
-                        Editar
-                      </Button>
-                      <Button variant="destructive" size="sm" className="flex-1" onClick={() => handleDeletePhoto(photo)}>
-                        <Trash2 className="mr-2 h-4 w-4" />
-                        Eliminar
-                      </Button>
-                    </div>
-                  </CardContent>
+                  {photo.description || canManageAlbums ? (
+                    <CardContent className="space-y-4">
+                      {photo.description ? <p className="text-sm text-muted-foreground">{photo.description}</p> : null}
+                      {canManageAlbums ? (
+                        <div className="flex gap-2">
+                          <Button variant="outline" size="sm" className="flex-1" onClick={() => openPhotoEdit(photo)}>
+                            <Pencil className="mr-2 h-4 w-4" />
+                            Editar
+                          </Button>
+                          <Button variant="destructive" size="sm" className="flex-1" onClick={() => handleDeletePhoto(photo)}>
+                            <Trash2 className="mr-2 h-4 w-4" />
+                            Eliminar
+                          </Button>
+                        </div>
+                      ) : null}
+                    </CardContent>
+                  ) : null}
                 </Card>
               ))}
             </div>
 
-            {photos.length === 0 ? (
-              <div className="rounded-lg border border-dashed p-10 text-center text-muted-foreground">No hay fotos registradas.</div>
+            {photosQuery.isSuccess && photos.length === 0 ? (
+              <div className="rounded-lg border border-dashed p-10 text-center text-muted-foreground">Aún no hay fotos.</div>
+            ) : null}
+            {photosQuery.isError ? <p role="alert">No se pudieron cargar las fotos.</p> : null}
+            {photosQuery.isError && !photosQuery.hasNextPage ? (
+              <Button variant="outline" onClick={() => void photosQuery.refetch()}>Reintentar</Button>
+            ) : null}
+            {photosQuery.hasNextPage ? (
+              <Button variant="outline" onClick={() => void photosQuery.fetchNextPage()} disabled={photosQuery.isFetchingNextPage}>
+                {photosQuery.isFetchingNextPage ? "Cargando…" : "Ver más fotos"}
+              </Button>
             ) : null}
           </TabsContent>
 
@@ -984,7 +1170,7 @@ export const AdminGallery = () => {
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-lg font-medium">Shorts y Videos</h3>
-                <p className="text-sm text-muted-foreground">Sube MP4 o MOV al storage o publica links externos de YouTube o Vimeo.</p>
+                <p className="text-sm text-muted-foreground">Sube MP4 o MOV o agrega enlaces de YouTube o Vimeo.</p>
               </div>
               <Button onClick={openVideoCreate}>
                 <Plus className="mr-2 h-4 w-4" />
@@ -1016,6 +1202,7 @@ export const AdminGallery = () => {
                   <CardContent className="space-y-4">
                     <div className="flex flex-wrap gap-2">
                       {isVisibleMediaCategory(video.categories) ? <Badge variant="secondary">{video.categories?.name}</Badge> : null}
+                      {video.is_national_phase && <Badge variant="outline">Fase Nacional</Badge>}
                       <Badge variant="secondary">{getStoragePathFromUrl(video.video_url) ? "Archivo subido" : "URL externa"}</Badge>
                     </div>
                     <a href={video.video_url} target="_blank" rel="noopener noreferrer" className="block truncate text-sm text-primary underline">
@@ -1045,7 +1232,7 @@ export const AdminGallery = () => {
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-lg font-medium">Transmisiones</h3>
-                <p className="text-sm text-muted-foreground">Registra próximos eventos o finales pasadas para publicar el enlace de repetición.</p>
+                <p className="text-sm text-muted-foreground">Registra enlaces de próximas transmisiones y repeticiones.</p>
               </div>
               <Button onClick={openStreamCreate}>
                 <Plus className="mr-2 h-4 w-4" />
@@ -1100,64 +1287,101 @@ export const AdminGallery = () => {
         </Tabs>
       </div>
 
+      <Dialog open={albumDialogOpen} onOpenChange={(open) => {
+        if (!open && !savingAlbum) closeAlbumDialog();
+      }}>
+        <DialogContent className="w-[calc(100%-2rem)] sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Crear álbum</DialogTitle>
+            <DialogDescription>El álbum aparecerá en la página pública al guardar su primera foto.</DialogDescription>
+          </DialogHeader>
+          <form className="grid gap-4" onSubmit={handleCreateAlbum}>
+            <div className="grid gap-2">
+              <Label htmlFor="new-album-category">Categoría</Label>
+              <Select value={albumForm.category} onValueChange={(category) => setAlbumForm((current) => ({ ...current, category }))} disabled={savingAlbum}>
+                <SelectTrigger id="new-album-category">
+                  <SelectValue placeholder="Selecciona una categoría" />
+                </SelectTrigger>
+                <SelectContent>
+                  {MEDIA_ALBUM_CATEGORIES.map((category) => (
+                    <SelectItem key={category.value} value={category.value}>{category.label}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="new-album-title">Nombre del álbum</Label>
+              <Input
+                id="new-album-title"
+                value={albumForm.title}
+                onChange={(event) => setAlbumForm((current) => ({ ...current, title: event.target.value }))}
+                disabled={savingAlbum}
+                required
+              />
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="new-album-date">Fecha</Label>
+              <Input
+                id="new-album-date"
+                type="date"
+                value={albumForm.album_date}
+                onChange={(event) => setAlbumForm((current) => ({ ...current, album_date: event.target.value }))}
+                disabled={savingAlbum}
+                required
+              />
+            </div>
+            <DialogFooter>
+              <Button variant="outline" type="button" disabled={savingAlbum} onClick={closeAlbumDialog}>Cancelar</Button>
+              <Button type="submit" disabled={savingAlbum}>
+                {savingAlbum ? "Guardando…" : "Crear álbum"}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
       <Dialog
         open={bulkPhotoDialogOpen}
         onOpenChange={(open) => {
+          if (savingBulkPhotos) return;
           setBulkPhotoDialogOpen(open);
           if (!open) resetBulkPhotoDialog();
         }}
       >
-        <DialogContent className="max-w-5xl">
+        <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto sm:max-w-5xl">
           <DialogHeader>
-            <DialogTitle>Carga masiva de fotos</DialogTitle>
-            <DialogDescription>Selecciona varias imágenes, ajusta sus títulos y súbelas en un solo lote.</DialogDescription>
+            <DialogTitle>Subir varias fotos</DialogTitle>
+            <DialogDescription>{bulkPhotoAlbum ? albumOptionLabel(bulkPhotoAlbum) : null}</DialogDescription>
           </DialogHeader>
 
           <div className="grid gap-4">
-            <div className="grid gap-4 md:grid-cols-3">
-              <div className="grid gap-2 md:col-span-1">
-                <Label htmlFor="bulk-photo-file">Seleccionar imágenes</Label>
-                <Input
-                  id="bulk-photo-file"
-                  ref={bulkPhotoInputRef}
-                  type="file"
-                  accept="image/jpeg,image/jpg,image/png,image/webp"
-                  multiple
-                  onChange={handleBulkPhotoFileChange}
-                />
-              </div>
-
-              <div className="grid gap-2">
-                <Label>Categoría del lote</Label>
-                <Select value={bulkPhotoCategoryId} onValueChange={setBulkPhotoCategoryId}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Selecciona una categoría" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Sin categoría</SelectItem>
-                    {categoryOptions.map((category) => (
-                      <SelectItem key={category.value} value={category.value}>
-                        {category.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="grid gap-2">
-                <Label htmlFor="bulk-photo-date">Fecha del lote</Label>
-                <Input id="bulk-photo-date" type="date" value={bulkPhotoDate} onChange={(event) => setBulkPhotoDate(event.target.value)} />
-              </div>
+            <div className="grid gap-2">
+              <Label htmlFor="bulk-photo-file">Seleccionar imágenes</Label>
+              <Input
+                id="bulk-photo-file"
+                ref={bulkPhotoInputRef}
+                type="file"
+                accept="image/jpeg,image/jpg,image/png,image/webp"
+                multiple
+                onChange={handleBulkPhotoFileChange}
+                disabled={savingBulkPhotos}
+              />
             </div>
+
+            <NationalPhaseField
+              checked={bulkNationalPhase}
+              onChange={setBulkNationalPhase}
+              disabled={savingBulkPhotos || bulkPhotoItems.some((item) => item.writeAttempted)}
+            />
 
             {bulkPhotoItems.length > 0 ? (
               <div className="grid max-h-[60vh] gap-4 overflow-y-auto pr-1 md:grid-cols-2">
                 {bulkPhotoItems.map((item, index) => (
-                  <Card key={`${item.file.name}-${index}`} className={item.uploaded ? "border-green-500" : ""}>
+                  <Card key={item.id} className={item.uploaded ? "border-green-500" : ""}>
                     <CardContent className="space-y-4 p-4">
-                      <div className="relative overflow-hidden rounded-lg border">
-                        <img src={item.preview} alt={item.title} className="h-48 w-full object-cover" />
-                        {!item.uploading && !item.uploaded ? (
+                      <div className="relative overflow-hidden rounded-lg border bg-muted">
+                        <img src={item.preview} alt={item.title} className="aspect-[3/2] w-full object-contain" />
+                        {!savingBulkPhotos && !item.writeAttempted ? (
                           <button
                             type="button"
                             onClick={() => removeBulkPhotoItem(index)}
@@ -1174,7 +1398,7 @@ export const AdminGallery = () => {
                           id={`bulk-photo-title-${index}`}
                           value={item.title}
                           onChange={(event) => updateBulkPhotoItem(index, { title: event.target.value, error: null })}
-                          disabled={item.uploading || item.uploaded}
+                          disabled={savingBulkPhotos || item.writeAttempted}
                         />
                       </div>
 
@@ -1184,7 +1408,7 @@ export const AdminGallery = () => {
                           id={`bulk-photo-description-${index}`}
                           value={item.description}
                           onChange={(event) => updateBulkPhotoItem(index, { description: event.target.value, error: null })}
-                          disabled={item.uploading || item.uploaded}
+                          disabled={savingBulkPhotos || item.writeAttempted}
                         />
                       </div>
 
@@ -1207,7 +1431,10 @@ export const AdminGallery = () => {
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setBulkPhotoDialogOpen(false)} disabled={savingBulkPhotos}>
+            <Button variant="outline" onClick={() => {
+              setBulkPhotoDialogOpen(false);
+              resetBulkPhotoDialog();
+            }} disabled={savingBulkPhotos}>
               Cancelar
             </Button>
             <Button onClick={handleSaveBulkPhotos} disabled={savingBulkPhotos || bulkPhotoItems.length === 0}>
@@ -1221,14 +1448,15 @@ export const AdminGallery = () => {
       <Dialog
         open={photoDialogOpen}
         onOpenChange={(open) => {
+          if (savingPhoto) return;
           setPhotoDialogOpen(open);
           if (!open) resetPhotoDialog();
         }}
       >
-        <DialogContent className="max-w-2xl">
+        <DialogContent className="max-h-[90dvh] max-w-2xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editingPhoto ? "Editar foto" : "Agregar foto"}</DialogTitle>
-            <DialogDescription>Sube una imagen y define la categoría para que aparezca en la galería pública.</DialogDescription>
+            <DialogDescription>Selecciona el álbum en el que aparecerá la foto.</DialogDescription>
           </DialogHeader>
 
           <div className="grid gap-4">
@@ -1242,29 +1470,30 @@ export const AdminGallery = () => {
               <Textarea id="photo-description" value={photoForm.description} onChange={(event) => setPhotoForm((current) => ({ ...current, description: event.target.value }))} />
             </div>
 
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="grid gap-2">
-                <Label>Categoría</Label>
-                <Select value={photoForm.category_id} onValueChange={(value) => setPhotoForm((current) => ({ ...current, category_id: value }))}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Selecciona una categoría" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Sin categoría</SelectItem>
-                    {categoryOptions.map((category) => (
-                      <SelectItem key={category.value} value={category.value}>
-                        {category.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="grid gap-2">
-                <Label htmlFor="photo-date">Fecha</Label>
-                <Input id="photo-date" type="date" value={photoForm.photo_date} onChange={(event) => setPhotoForm((current) => ({ ...current, photo_date: event.target.value }))} />
-              </div>
+            <div className="grid gap-2">
+              <Label htmlFor="photo-album">Álbum</Label>
+              <Select
+                value={photoForm.album_id}
+                onValueChange={(albumId) => setPhotoForm((current) => ({ ...current, album_id: albumId }))}
+                disabled={savingPhoto}
+              >
+                <SelectTrigger id="photo-album">
+                  <SelectValue placeholder="Selecciona un álbum" />
+                </SelectTrigger>
+                <SelectContent>
+                  {albums.map((album) => (
+                    <SelectItem key={album.id} value={album.id}>{albumOptionLabel(album)}</SelectItem>
+                  ))}
+                  {editingPhoto?.album_id === null ? <SelectItem value={NO_ALBUM}>Sin álbum</SelectItem> : null}
+                </SelectContent>
+              </Select>
             </div>
+
+            <NationalPhaseField
+              checked={photoForm.is_national_phase}
+              onChange={(checked) => setPhotoForm((current) => ({ ...current, is_national_phase: checked }))}
+              disabled={savingPhoto}
+            />
 
             <div className="grid gap-2">
               <Label htmlFor="photo-file">Imagen</Label>
@@ -1273,8 +1502,8 @@ export const AdminGallery = () => {
             </div>
 
             {photoForm.image_url ? (
-              <div className="overflow-hidden rounded-lg border">
-                <img src={photoForm.image_url} alt="Vista previa" className="h-56 w-full object-cover" />
+              <div className="overflow-hidden rounded-lg border bg-muted">
+                <img src={photoForm.image_url} alt="Vista previa" className="aspect-[3/2] w-full object-contain" />
               </div>
             ) : null}
           </div>
@@ -1301,7 +1530,7 @@ export const AdminGallery = () => {
         <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>{editingVideo ? "Editar video" : "Agregar video"}</DialogTitle>
-            <DialogDescription>Publica un MP4 o MOV en storage o pega una URL externa de YouTube o Vimeo.</DialogDescription>
+            <DialogDescription>Sube un MP4 o MOV o pega un enlace de YouTube o Vimeo.</DialogDescription>
           </DialogHeader>
 
           <div className="grid gap-4">
@@ -1324,6 +1553,9 @@ export const AdminGallery = () => {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">Sin categoría</SelectItem>
+                    {editingVideo?.category_id && !isVisibleMediaCategory(editingVideo.categories) && (
+                      <SelectItem value={editingVideo.category_id}>{editingVideo.categories?.name || "Categoría actual"}</SelectItem>
+                    )}
                     {categoryOptions.map((category) => (
                       <SelectItem key={category.value} value={category.value}>
                         {category.label}
@@ -1347,6 +1579,12 @@ export const AdminGallery = () => {
                 </Select>
               </div>
             </div>
+
+            <NationalPhaseField
+              checked={videoForm.is_national_phase}
+              onChange={(checked) => setVideoForm((current) => ({ ...current, is_national_phase: checked }))}
+              disabled={savingVideo}
+            />
 
             <div className="grid gap-2">
               <Label>Origen del video</Label>

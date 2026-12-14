@@ -1,10 +1,15 @@
 import { Download } from "lucide-react";
 import { useLocation } from "react-router-dom";
 import { CONVOCATORIA_PATH, downloadConvocatoria } from "@/lib/downloads";
+import { showHomeRegistrationContent } from "@/lib/homeRegistration";
 
 export const FloatingDownload = () => {
   const { pathname } = useLocation();
   const visibleRoutes = new Set(["/", "/tournament-info", "/schedule", "/calendario", "/media", "/contacto"]);
+
+  if (pathname === "/" && !showHomeRegistrationContent) {
+    return null;
+  }
 
   if (!visibleRoutes.has(pathname) && !pathname.startsWith("/noticias")) {
     return null;

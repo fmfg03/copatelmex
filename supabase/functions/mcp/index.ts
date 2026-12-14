@@ -194,7 +194,7 @@ var get_standings_default = defineTool5({
 });
 
 // src/lib/mcp/index.ts
-var supabasePublicUrl = "https://api.copatelmextelcel.com.mx";
+var supabasePublicUrl = "https://yrrqjcnthnleqiblwlom.supabase.co";
 var mcp_default = defineMcp({
   name: "copa-telmex-telcel-mcp",
   title: "Copa Telmex Telcel MCP",

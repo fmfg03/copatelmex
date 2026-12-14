@@ -198,7 +198,7 @@ const Admin = () => {
             <TabsContent value="schedule" className="mt-6"><AdminSchedule /></TabsContent>
             <TabsContent value="statistics" className="mt-6"><AdminStatistics /></TabsContent>
             <TabsContent value="capture" className="mt-6"><AdminMatchCapture /></TabsContent>
-            <TabsContent value="gallery" className="mt-6"><AdminGallery /></TabsContent>
+            <TabsContent value="gallery" className="mt-6"><AdminGallery canManageAlbums={userRole === "admin"} /></TabsContent>
             {userRole === 'admin' && <TabsContent value="champions" className="mt-6"><AdminStateChampions /></TabsContent>}
             <TabsContent value="payments" className="mt-6"><AdminPayments /></TabsContent>
             <TabsContent value="news" className="mt-6"><AdminNews /></TabsContent>

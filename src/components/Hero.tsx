@@ -16,6 +16,7 @@ import heroChampions2 from "@/assets/hero-champions-ceremony.jpg";
 import heroFemenilChampions from "@/assets/hero-femenil-champions.jpeg";
 import copaTelmexLogo from "@/assets/copa-telmex-logo.png";
 import { CONVOCATORIA_PATH, downloadConvocatoria } from "@/lib/downloads";
+import { showHomeRegistrationContent } from "@/lib/homeRegistration";
 
 
 const heroSlides = [
@@ -142,56 +143,60 @@ export const Hero = () => {
               </p>
             </div>
 
-            {/* Key Info Cards */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 md:gap-6 lg:gap-8 mb-10 md:mb-16 lg:mb-20 max-w-2xl mx-auto">
-              <div className="bg-white/15 backdrop-blur-md rounded-xl p-5 md:p-8 border-2 border-white/80 shadow-lg">
-                <Calendar className="w-6 h-6 md:w-8 md:h-8 text-white mb-3 md:mb-4" />
-                <h3 className="text-white font-bold text-base md:text-lg mb-2 md:mb-3 tracking-wide">Fases</h3>
-                <ul className="text-white/95 font-medium text-xs md:text-sm space-y-1">
-                  <li>• Inscripciones</li>
-                  <li>• Fase Colectiva</li>
-                  <li>• Fase Estatal</li>
-                  <li>• Fase Nacional</li>
-                </ul>
-              </div>
-              <div className="bg-white/15 backdrop-blur-md rounded-xl p-5 md:p-8 border-2 border-white/80 shadow-lg">
-                <Users className="w-6 h-6 md:w-8 md:h-8 text-white mb-3 md:mb-4" />
-                <h3 className="text-white font-bold text-base md:text-lg mb-2 md:mb-3 tracking-wide">Categorías</h3>
-                <ul className="text-white/95 font-medium text-xs md:text-sm space-y-1">
-                  <li>• Femenil 2012</li>
-                  <li>• Juvenil 2009-2011</li>
-                  <li>• Varonil 2008</li>
-                </ul>
-              </div>
-            </div>
+            {showHomeRegistrationContent && (
+              <>
+                {/* Key Info Cards */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 md:gap-6 lg:gap-8 mb-10 md:mb-16 lg:mb-20 max-w-2xl mx-auto">
+                  <div className="bg-white/15 backdrop-blur-md rounded-xl p-5 md:p-8 border-2 border-white/80 shadow-lg">
+                    <Calendar className="w-6 h-6 md:w-8 md:h-8 text-white mb-3 md:mb-4" />
+                    <h3 className="text-white font-bold text-base md:text-lg mb-2 md:mb-3 tracking-wide">Fases</h3>
+                    <ul className="text-white/95 font-medium text-xs md:text-sm space-y-1">
+                      <li>• Inscripciones</li>
+                      <li>• Fase Colectiva</li>
+                      <li>• Fase Estatal</li>
+                      <li>• Fase Nacional</li>
+                    </ul>
+                  </div>
+                  <div className="bg-white/15 backdrop-blur-md rounded-xl p-5 md:p-8 border-2 border-white/80 shadow-lg">
+                    <Users className="w-6 h-6 md:w-8 md:h-8 text-white mb-3 md:mb-4" />
+                    <h3 className="text-white font-bold text-base md:text-lg mb-2 md:mb-3 tracking-wide">Categorías</h3>
+                    <ul className="text-white/95 font-medium text-xs md:text-sm space-y-1">
+                      <li>• Femenil 2012</li>
+                      <li>• Juvenil 2009-2011</li>
+                      <li>• Varonil 2008</li>
+                    </ul>
+                  </div>
+                </div>
 
-            {/* Countdown Timers */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 lg:gap-8 mb-10 md:mb-16">
-              <CountdownTimer targetDate={registrationEndDate} label="Cierre de Inscripciones" accentColor="white" />
-              <CountdownTimer targetDate={tournamentStartDate} label="Fase Nacional" accentColor="white" />
-            </div>
+                {/* Countdown Timers */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 lg:gap-8 mb-10 md:mb-16">
+                  <CountdownTimer targetDate={registrationEndDate} label="Cierre de Inscripciones" accentColor="white" />
+                  <CountdownTimer targetDate={tournamentStartDate} label="Fase Nacional" accentColor="white" />
+                </div>
 
-            {/* Download Buttons */}
-            <div className="flex flex-col sm:flex-row gap-3 md:gap-4 justify-center items-center px-2">
-              <Button 
-                size="lg" 
-                asChild
-                className="bg-accent hover:bg-accent/90 text-white font-bold text-sm md:text-lg px-6 md:px-8 py-5 md:py-6 w-full sm:w-auto rounded-full shadow-lg"
-              >
-                <a href={CONVOCATORIA_PATH} download onClick={downloadConvocatoria}>
-                  <Download className="w-4 h-4 md:w-5 md:h-5 mr-2" />
-                  Descarga Convocatoria
-                </a>
-              </Button>
-              <Button 
-                size="lg" 
-                variant="outline"
-                onClick={() => navigate("/inscripcion")}
-                className="bg-transparent border-2 border-white text-white hover:bg-white hover:text-secondary font-bold text-sm md:text-lg px-6 md:px-8 py-5 md:py-6 w-full sm:w-auto rounded-full"
-              >
-                Quiero Inscribir a mi Equipo
-              </Button>
-            </div>
+                {/* Download Buttons */}
+                <div className="flex flex-col sm:flex-row gap-3 md:gap-4 justify-center items-center px-2">
+                  <Button
+                    size="lg"
+                    asChild
+                    className="bg-accent hover:bg-accent/90 text-white font-bold text-sm md:text-lg px-6 md:px-8 py-5 md:py-6 w-full sm:w-auto rounded-full shadow-lg"
+                  >
+                    <a href={CONVOCATORIA_PATH} download onClick={downloadConvocatoria}>
+                      <Download className="w-4 h-4 md:w-5 md:h-5 mr-2" />
+                      Descarga Convocatoria
+                    </a>
+                  </Button>
+                  <Button
+                    size="lg"
+                    variant="outline"
+                    onClick={() => navigate("/inscripcion")}
+                    className="bg-transparent border-2 border-white text-white hover:bg-white hover:text-secondary font-bold text-sm md:text-lg px-6 md:px-8 py-5 md:py-6 w-full sm:w-auto rounded-full"
+                  >
+                    Quiero Inscribir a mi Equipo
+                  </Button>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </section>
